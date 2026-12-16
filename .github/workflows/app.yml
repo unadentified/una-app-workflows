@@ -1,0 +1,134 @@
+name: una app
+
+# A reusable build for UNA Watch app repositories. Call it from a repository's own
+# workflow; the caller keeps its trigger, its release job and its own tests that need
+# more than a command.
+#
+#   jobs:
+#     build:
+#       uses: unadentified/una-app-workflows/.github/workflows/app.yml@main
+#       with:
+#         sdk_ref: 052cff86176f7cc712261bb37361f6e705b2414b
+#         build_command: bash tools/build-all.sh
+#         test_command: bash tools/test.sh
+#
+# Four things this fixes, all of them learned the hard way in una-fahrplan:
+#   1. The SDK is pinned by commit and FETCHED by that commit. `git clone --branch <sha>`
+#      takes a ref name and fails on a sha - the trap cost two red runs.
+#   2. The container ships the toolchain off PATH, ships no cmake, and the binaries are
+#      not executable as packaged. All three are handled below.
+#   3. cmake, make and pip live in different places; the MPU toolchain's `make` has a
+#      `cmake` shim beside it that shadows the real one. The find below excludes it.
+#   4. Package installs run against a fresh `apt-get update` in the same step: a reused
+#      runner's package lists are stale and every moved package answers 404.
+
+on:
+  workflow_call:
+    inputs:
+      sdk_ref:
+        description: UNA SDK commit to build against
+        type: string
+        required: true
+      build_command:
+        description: Command that produces the .uapp
+        type: string
+        required: true
+      test_command:
+        description: Optional command that runs the repository's own tests
+        type: string
+        default: ''
+      artifact_paths:
+        description: Newline-separated globs for upload-artifact
+        type: string
+        default: |
+          Output/*.uapp
+          opengym/Output/*.uapp
+      timeout_minutes:
+        type: number
+        default: 40
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: inputs.test_command != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+        with:
+          fetch-depth: 0
+
+      - name: SDK at the pinned commit
+        run: |
+          git init -q "$RUNNER_TEMP/una-sdk"
+          git -C "$RUNNER_TEMP/una-sdk" remote add origin https://github.com/UNAWatch/una-sdk.git
+          git -C "$RUNNER_TEMP/una-sdk" fetch -q --depth 1 origin "${{ inputs.sdk_ref }}"
+          git -C "$RUNNER_TEMP/una-sdk" checkout -q --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/una-sdk" log --oneline -1
+          echo "UNA_SDK=$RUNNER_TEMP/una-sdk" >> "$GITHUB_ENV"
+
+      - name: Run the repository's tests
+        run: ${{ inputs.test_command }}
+
+  build:
+    needs: [test]
+    # `always()` because the test job may be skipped wholesale (no test_command), and a
+    # skipped job does not satisfy `needs` on its own.
+    if: always() && (needs.test.result == 'success' || needs.test.result == 'skipped')
+    runs-on: ubuntu-latest
+    container: xanderhendriks/stm32cubeide:16.0
+    timeout-minutes: ${{ inputs.timeout_minutes }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+        with:
+          fetch-depth: 0   # the SDK derives the app version from git history
+
+      - name: Install git
+        # actions/checkout is a JS action and puts no git on PATH for shell steps; the
+        # container ships none.
+        run: |
+          apt-get -o Acquire::By-Hash=yes update
+          apt-get install -y --no-install-recommends git
+
+      - name: SDK at the pinned commit, and its LVGL submodule
+        # --depth 1 alone leaves ThirdParty/lvgl empty, and an LVGL app cannot configure
+        # without it: una-app.cmake looks for a file literally named
+        # LVGL-SUBMODULE-NOT-CHECKED-OUT--run--git-submodule-update--init-ThirdParty-lvgl.c
+        run: |
+          git init -q "$RUNNER_TEMP/una-sdk"
+          git -C "$RUNNER_TEMP/una-sdk" remote add origin https://github.com/UNAWatch/una-sdk.git
+          git -C "$RUNNER_TEMP/una-sdk" fetch -q --depth 1 origin "${{ inputs.sdk_ref }}"
+          git -C "$RUNNER_TEMP/una-sdk" checkout -q --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/una-sdk" log --oneline -1
+          git -C "$RUNNER_TEMP/una-sdk" submodule update --init --depth 1 ThirdParty/lvgl
+          echo "UNA_SDK=$RUNNER_TEMP/una-sdk" >> "$GITHUB_ENV"
+          python3 "$RUNNER_TEMP/una-sdk/Utilities/Scripts/app_packer/min_kernel_version.py" --print
+
+      - name: Build tools, and the toolchain on PATH
+        run: |
+          apt-get install -y --no-install-recommends cmake python3-pip
+          TOOLS=$(find /opt/st/stm32cubeide_* -type f -name arm-none-eabi-gcc | head -n 1 | xargs dirname)
+          # Two `make` binaries live under /opt/st; the first is the MPU toolchain's, whose
+          # directory also holds a `cmake` shim that shadows /usr/bin/cmake and dies wanting
+          # an environment file the image does not ship. Excluding it leaves the make the
+          # SDK means.
+          MAKEDIR=$(find /opt/st/stm32cubeide_* -type f -name make -not -path '*mpu.linux.toolchain*' | head -n 1 | xargs dirname)
+          chmod +x "$TOOLS"/arm-none-eabi-* "$MAKEDIR"/make
+          echo "$TOOLS" >> "$GITHUB_PATH"
+          echo "$MAKEDIR" >> "$GITHUB_PATH"
+          # The packer needs pyelftools and Pillow; without this the arm build links and
+          # then dies "No module named 'elftools'" at packaging time.
+          python3 -m pip install --break-system-packages -q \
+            -r "$UNA_SDK/Utilities/Scripts/app_packer/requirements.txt"
+          "$TOOLS/arm-none-eabi-gcc" --version | head -1
+
+      - name: Build
+        run: ${{ inputs.build_command }}
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
+        with:
+          name: app
+          path: ${{ inputs.artifact_paths }}
+          if-no-files-found: error
