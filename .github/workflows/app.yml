@@ -43,6 +43,10 @@ on:
         default: |
           Output/*.uapp
           opengym/Output/*.uapp
+      arm_toolchain_version:
+        description: Arm GNU toolchain release
+        type: string
+        default: 14.3.rel1
       timeout_minutes:
         type: number
         default: 40
@@ -77,25 +81,34 @@ jobs:
     # `always()` because the test job may be skipped wholesale (no test_command), and a
     # skipped job does not satisfy `needs` on its own.
     if: always() && (needs.test.result == 'success' || needs.test.result == 'skipped')
-    runs-on: ubuntu-latest
-    container: xanderhendriks/stm32cubeide:16.0
+    runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.timeout_minutes }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
         with:
           fetch-depth: 0   # the SDK derives the app version from git history
 
-      - name: Install git
-        # actions/checkout is a JS action and puts no git on PATH for shell steps; the
-        # container ships none.
+      - name: Tools
         run: |
-          apt-get -o Acquire::By-Hash=yes update
-          apt-get install -y --no-install-recommends git
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build gcc g++ python3-venv
+
+      - name: Arm toolchain
+        # Downloaded rather than borrowed from a container image. The image works, but it
+        # keeps the compiler off PATH, ships no cmake, ships a `make` beside a `cmake` shim
+        # that shadows the real one, and - the reason this changed - a Docker Hub hiccup
+        # fails the job before a line of code is compiled.
+        run: |
+          VER=${{ inputs.arm_toolchain_version }}
+          curl -fsSL -o /tmp/tc.tar.xz \
+            "https://developer.arm.com/-/media/Files/downloads/gnu/${VER}/binrel/arm-gnu-toolchain-${VER}-x86_64-arm-none-eabi.tar.xz"
+          sudo tar xf /tmp/tc.tar.xz -C /opt
+          echo "/opt/arm-gnu-toolchain-${VER}-x86_64-arm-none-eabi/bin" >> "$GITHUB_PATH"
+          "/opt/arm-gnu-toolchain-${VER}-x86_64-arm-none-eabi/bin/arm-none-eabi-gcc" --version | head -1
 
       - name: SDK at the pinned commit, and its LVGL submodule
-        # --depth 1 alone leaves ThirdParty/lvgl empty, and an LVGL app cannot configure
-        # without it: una-app.cmake looks for a file literally named
-        # LVGL-SUBMODULE-NOT-CHECKED-OUT--run--git-submodule-update--init-ThirdParty-lvgl.c
+        # --depth 1 alone leaves ThirdParty/lvgl empty, and una-app.cmake looks for a file
+        # literally named LVGL-SUBMODULE-NOT-CHECKED-OUT--run--git-submodule-update--init-...
         run: |
           git init -q "$RUNNER_TEMP/una-sdk"
           git -C "$RUNNER_TEMP/una-sdk" remote add origin https://github.com/UNAWatch/una-sdk.git
@@ -103,26 +116,11 @@ jobs:
           git -C "$RUNNER_TEMP/una-sdk" checkout -q --detach FETCH_HEAD
           git -C "$RUNNER_TEMP/una-sdk" log --oneline -1
           git -C "$RUNNER_TEMP/una-sdk" submodule update --init --depth 1 ThirdParty/lvgl
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -r "$RUNNER_TEMP/una-sdk/Utilities/Scripts/app_packer/requirements.txt"
+          echo "/tmp/venv/bin" >> "$GITHUB_PATH"
           echo "UNA_SDK=$RUNNER_TEMP/una-sdk" >> "$GITHUB_ENV"
           python3 "$RUNNER_TEMP/una-sdk/Utilities/Scripts/app_packer/min_kernel_version.py" --print
-
-      - name: Build tools, and the toolchain on PATH
-        run: |
-          apt-get install -y --no-install-recommends cmake python3-pip
-          TOOLS=$(find /opt/st/stm32cubeide_* -type f -name arm-none-eabi-gcc | head -n 1 | xargs dirname)
-          # Two `make` binaries live under /opt/st; the first is the MPU toolchain's, whose
-          # directory also holds a `cmake` shim that shadows /usr/bin/cmake and dies wanting
-          # an environment file the image does not ship. Excluding it leaves the make the
-          # SDK means.
-          MAKEDIR=$(find /opt/st/stm32cubeide_* -type f -name make -not -path '*mpu.linux.toolchain*' | head -n 1 | xargs dirname)
-          chmod +x "$TOOLS"/arm-none-eabi-* "$MAKEDIR"/make
-          echo "$TOOLS" >> "$GITHUB_PATH"
-          echo "$MAKEDIR" >> "$GITHUB_PATH"
-          # The packer needs pyelftools and Pillow; without this the arm build links and
-          # then dies "No module named 'elftools'" at packaging time.
-          python3 -m pip install --break-system-packages -q \
-            -r "$UNA_SDK/Utilities/Scripts/app_packer/requirements.txt"
-          "$TOOLS/arm-none-eabi-gcc" --version | head -1
 
       - name: Build
         run: ${{ inputs.build_command }}
