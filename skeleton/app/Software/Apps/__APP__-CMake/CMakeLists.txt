@@ -25,7 +25,7 @@ set(APP_ID "__APP_ID__")
 set(RESOURCES_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../../Resources")
 # Its own output directory, beside the TouchGFX build's Output/: the app
 # manifest there is per app.
-set(OUTPUT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../../OutputLVGL")
+set(OUTPUT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../../Output")
 set(LIBS_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../Libs")
 set(GUI_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../LVGL-GUI")
 

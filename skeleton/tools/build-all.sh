@@ -10,6 +10,7 @@ if [ -z "${UNA_SDK:-}" ]; then
   exit 2
 fi
 
+mkdir -p app/Output
 fail=0
 n=0
 for d in app/Software/Apps/*-CMake; do
