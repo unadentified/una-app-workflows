@@ -1,0 +1,23 @@
+{
+  "manifest_version": 1,
+  "type": [
+    "utility"
+  ],
+  "name": "__APP_USER_NAME__",
+  "icon": "icon.png",
+  "binary": "__APP_FILE__",
+  "appVersion": "1.1.41",
+  "minKernelVersion": "1.4.0",
+  "requiredHardware": [],
+  "description": "The 40C3 programme on your wrist, offline: all 204 talks of the 40th Chaos Communication Congress, filtered by track or day, each with its room, its slot and the people behind it.",
+  "stravaExport": false,
+  "id": "__APP_ID__",
+  "supportsLaps": false,
+  "supportsDistance": false,
+  "supportsTrack": false,
+  "supportsHeartbeat": false,
+  "supportsElevation": false,
+  "supportsStep": false,
+  "supportsSpeed": "none",
+  "customMeasures": []
+}
