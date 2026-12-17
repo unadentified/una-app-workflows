@@ -1,0 +1,65 @@
+{
+  "fonts": [
+    {
+      "name": "jersey10_40",
+      "file": "Jersey10-Regular.ttf",
+      "size": 40,
+      "range": "0x20-0x7E",
+      "bpp": 2
+    },
+    {
+      "name": "jersey10_24",
+      "file": "Jersey10-Regular.ttf",
+      "size": 24,
+      "range": "0x20-0x7E",
+      "bpp": 2
+    },
+    {
+      "name": "hack_bold_20",
+      "file": "Hack-Bold.ttf",
+      "size": 20,
+      "range": "0x20-0x7E",
+      "bpp": 2
+    },
+    {
+      "name": "hack_regular_16",
+      "file": "Hack-Regular.ttf",
+      "size": 16,
+      "range": "0x20-0x7E",
+      "bpp": 2
+    },
+    {
+      "name": "hack_bold_16",
+      "file": "Hack-Bold.ttf",
+      "size": 16,
+      "range": "0x20-0x7E",
+      "bpp": 2
+    },
+    {
+      "name": "hack_italic_14",
+      "file": "Hack-Italic.ttf",
+      "size": 14,
+      "range": "0x20-0x7E",
+      "bpp": 2
+    },
+    {
+      "name": "poppins_medium_18",
+      "file": "Poppins-Medium.ttf",
+      "size": 18,
+      "range": "0x20-0x7E",
+      "bpp": 2
+    }
+  ],
+  "images": [
+    {
+      "name": "img_mascot_bip",
+      "file": "mascots/bip.png",
+      "format": "A8"
+    },
+    {
+      "name": "img_support_qr",
+      "file": "support/freiheitsrechte.png",
+      "format": "A8"
+    }
+  ]
+}

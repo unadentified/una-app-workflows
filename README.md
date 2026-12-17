@@ -1,62 +1,49 @@
 # una-app-workflows
 
-The build recipe for UNA Watch app repositories, in one reusable workflow.
+Two things for UNA Watch app repositories:
 
-UNA apps are not ordinary CMake projects: the toolchain lives in a container under `/opt/st`,
-is not executable as packaged, and is not on `PATH`; `cmake` is not in that container at all;
-the SDK has to be checked out at the right commit with an LVGL submodule; and the packer needs
-pyelftools and Pillow before it will package anything. Each of those has cost a red run at
-least once, and none of it is guessable from the repository.
+- **`.github/workflows/app.yml`** — the reusable build: pinned SDK fetched by commit, the
+  LVGL submodule, the arm toolchain downloaded, the repository's own tests, then the build.
+  Callers keep their triggers and their release jobs.
+- **`skeleton/` + `new-app.sh`** — a kickstarter. A detached copy of fahrplan taken while it
+  worked on hardware, and a script that starts a repository from it.
 
-## Using it
+## Kickstart an app
 
-```yaml
-name: release
-on:
-  push: { tags: ['v*'] }
-  pull_request: { branches: [main] }
-  workflow_dispatch:
-
-jobs:
-  build:
-    uses: unadentified/una-app-workflows/.github/workflows/app.yml@main
-    with:
-      sdk_ref: 052cff86176f7cc712261bb37361f6e705b2414b
-      build_command: bash tools/build-all.sh
-      test_command: bash tools/test.sh        # optional
-      artifact_paths: |
-        opengym/Output/*.uapp
-
-  release:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions: { contents: write }
-    steps:
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5
-        with: { name: app, path: dist }
-      - env: { GH_TOKEN: '${{ github.token }}' }
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" dist/*.uapp --clobber
+```
+./new-app.sh myslug "My App" 0123456789ABCDEF ~/projects/una-myslug
 ```
 
-`test_command` runs on a plain runner with the same pinned SDK available as `$UNA_SDK`; leave
-it empty if the repository has no tests that a command can run.
+That copies the skeleton, renames the CMake directory and rewrites the identity
+(`APP_NAME`, `APP_USER_NAME`, `APP_ID`, `APP_FILE_NAME`, and the manifest). The result
+builds as it stands — no delete-first step, no gaps to fill before the first compile.
 
-## What it guarantees
+## Why fahrplan
 
-- The SDK is pinned by commit and fetched by that commit. `git clone --branch <sha>` does not
-  work — `--branch` takes a ref name — and a branch name in its place means two builds of one
-  tag can differ.
-- The LVGL submodule is checked out; without it an LVGL app cannot even configure.
-- The packer's Python dependencies are installed; without them the build links and then dies
-  at packaging with "No module named 'elftools'".
-- Package installs run after `apt-get update` in the same step, because a reused runner's
-  package lists are stale.
+Because it runs on the watch. openGym was scaffolded by hand, differed from a working app in
+several small ways, and rebooted the watch on launch; each difference then had to be hunted
+one at a time. The skeleton is a copy, not a reinterpretation, and it carries no fork link:
+it does not track fahrplan, and fahrplan moving does not change it.
 
-## What it does not do
+## Replacing the skeleton's subject
 
-Signatures, rulesets, release notes and store uploads stay in each repository's own release
-job — they are policy, not build recipe. See `una-fahrplan` for a repository that also records
-the hashes of its inputs.
+The skeleton still contains fahrplan's screens and domain code, because a skeleton that only
+compiles after you delete things is a skeleton with a tripwire. Replace one screen at a time
+and build after each; delete each screen as it is replaced, not before.
+
+## Gates
+
+- `bash tools/build-all.sh` — arm build, `.uapp` in `app/Output/`
+- `bash tools/test-all.sh` — host suites under `app/Tests/Host`
+- CI: `.github/workflows/release.yml` in a generated repository builds through `app.yml`,
+  publishes a moving prerelease of `main` with the artifact's sha256 in the notes, and a real
+  release on a `v*` tag.
+
+## Rules from being burned
+
+- `APP_TYPE` is the install folder and the launcher list: `Activity` for workouts, `Utility`
+  for tools, `Glance`, `Clockface`.
+- The boot path is where a message-layout mismatch kills the watch. No startup diagnostics
+  that ask the kernel for things.
+- Panel names are ASCII `0x20–0x7E`; anything else arrives for a font that cannot draw it.
+- A build that has not been installed on a watch is a hypothesis, not a result.
